@@ -33,7 +33,8 @@ jobs:
       - name: Build
         run: npx vite build
         env:
-          VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
+          # Public URL of the catpass-api Worker (not a secret). Never pass API keys to a Vite build.
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
 
       - uses: actions/configure-pages@v4
 

@@ -1,0 +1,10 @@
+name = "catpass-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://deepaksx.github.io,http://localhost:5173"
+
+# Gemini key is a secret, never in this file:
+#   npx wrangler secret put GEMINI_API_KEY
+# For local dev put GEMINI_API_KEY=... in worker/.dev.vars (gitignored).

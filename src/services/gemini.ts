@@ -1,4 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import type {
   SubTestId,
@@ -12,17 +11,9 @@ import type {
   ShapeConfig,
   CompoundFigure,
 } from '../lib/types';
-import {
-  getTextQuestionPrompt,
-  getFigureClassificationPrompt,
-  getFigureMatrixPrompt,
-  getFigureAnalysisPrompt,
-  getFigureRecognitionPrompt,
-} from './prompts';
-
-const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-
-const MODEL = 'gemini-2.5-flash';
+// Questions come from the catpass-api Worker (worker/), which holds the Gemini key server-side.
+// Never put an API key in a VITE_* variable: Vite bakes it into the public JS bundle.
+const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
 // Rate limiting: track request timestamps
 const requestTimestamps: number[] = [];
@@ -125,32 +116,25 @@ const figureRecognitionSchema = z.object({
   explanation: z.string(),
 });
 
-async function callGemini(prompt: string): Promise<string> {
+async function callGemini(subTestId: SubTestId, difficulty: Difficulty, count: number): Promise<string> {
   await waitForRateLimit();
+  if (!API_URL) throw new Error('Question service is not configured (VITE_API_URL).');
 
+  let res: Response;
   try {
-    const response = await ai.models.generateContent({
-      model: MODEL,
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0.9,
-      },
+    res = await fetch(`${API_URL}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subTestId, difficulty, count }),
     });
-
-    const text = response.text;
-    if (!text) throw new Error('Empty response from Gemini');
-    return text;
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota')) {
-      throw new Error('Rate limit reached. Please wait a minute and try again.');
-    }
-    if (msg.includes('API key')) {
-      throw new Error('Invalid API key. Please check your Gemini API key.');
-    }
-    throw new Error('Failed to generate question. Please try again.');
+  } catch {
+    throw new Error('Could not reach the question service. Please try again.');
   }
+  if (res.status === 429) throw new Error('Rate limit reached. Please wait a minute and try again.');
+  if (!res.ok) throw new Error('Failed to generate question. Please try again.');
+  const data = (await res.json()) as { text?: string };
+  if (!data.text) throw new Error('Empty response from question service');
+  return data.text;
 }
 
 function parseJsonArray(text: string): unknown[] {
@@ -190,8 +174,7 @@ export async function generateTextQuestions(
   difficulty: Difficulty,
   count: number = 3,
 ): Promise<TextQuestion[]> {
-  const prompt = getTextQuestionPrompt(subTestId, difficulty, count);
-  const raw = await callGemini(prompt);
+  const raw = await callGemini(subTestId, difficulty, count);
   const arr = parseJsonArray(raw);
 
   const questions: TextQuestion[] = [];
@@ -219,8 +202,7 @@ export async function generateFigureClassificationQuestions(
   difficulty: Difficulty,
   count: number = 3,
 ): Promise<FigureClassificationQuestion[]> {
-  const prompt = getFigureClassificationPrompt(difficulty, count);
-  const raw = await callGemini(prompt);
+  const raw = await callGemini('figure-classification', difficulty, count);
   const arr = parseJsonArray(raw);
 
   const questions: FigureClassificationQuestion[] = [];
@@ -248,8 +230,7 @@ export async function generateFigureMatrixQuestions(
   difficulty: Difficulty,
   count: number = 3,
 ): Promise<FigureMatrixQuestion[]> {
-  const prompt = getFigureMatrixPrompt(difficulty, count);
-  const raw = await callGemini(prompt);
+  const raw = await callGemini('figure-matrices', difficulty, count);
   const arr = parseJsonArray(raw);
 
   const questions: FigureMatrixQuestion[] = [];
@@ -280,8 +261,7 @@ export async function generateFigureAnalysisQuestions(
   difficulty: Difficulty,
   count: number = 3,
 ): Promise<FigureAnalysisQuestion[]> {
-  const prompt = getFigureAnalysisPrompt(difficulty, count);
-  const raw = await callGemini(prompt);
+  const raw = await callGemini('figure-analysis', difficulty, count);
   const arr = parseJsonArray(raw);
 
   const questions: FigureAnalysisQuestion[] = [];
@@ -309,8 +289,7 @@ export async function generateFigureRecognitionQuestions(
   difficulty: Difficulty,
   count: number = 3,
 ): Promise<FigureRecognitionQuestion[]> {
-  const prompt = getFigureRecognitionPrompt(difficulty, count);
-  const raw = await callGemini(prompt);
+  const raw = await callGemini('figure-recognition', difficulty, count);
   const arr = parseJsonArray(raw);
 
   const questions: FigureRecognitionQuestion[] = [];
